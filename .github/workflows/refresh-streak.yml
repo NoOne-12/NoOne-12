@@ -1,0 +1,27 @@
+name: Refresh GitHub Streak Cache
+
+on:
+  schedule:
+    # Run every 4 hours so GitHub's Camo image cache stays fresh across day rollovers and new commits
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+jobs:
+  purge-camo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Purge Camo cache for streak stats image
+        run: |
+          CAMO_URL=$(curl -fsSL "https://github.com/${{ github.repository_owner }}" \
+            | grep -oE '<img[^>]*streak-stats[^>]*>' \
+            | grep -oE 'https://camo\.githubusercontent\.com/[^"]+' \
+            | head -n 1)
+
+          if [ -z "$CAMO_URL" ]; then
+            echo "No streak-stats Camo URL found on profile page."
+            exit 0
+          fi
+
+          echo "Purging: $CAMO_URL"
+          curl -fsS -X PURGE "$CAMO_URL"
+          echo ""

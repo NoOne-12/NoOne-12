@@ -1,9 +1,11 @@
 name: Refresh GitHub Streak Cache
 
 on:
+  push:
+    branches: [main]
   schedule:
-    # Run every 4 hours so GitHub's Camo image cache stays fresh across day rollovers and new commits
-    - cron: "0 */4 * * *"
+    # Run every 5 minutes (fastest GitHub Actions cron interval) so Camo stays fresh after commits
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 jobs:

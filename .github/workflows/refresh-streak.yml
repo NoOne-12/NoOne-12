@@ -4,26 +4,95 @@ on:
   push:
     branches: [main]
   schedule:
-    # Run every 5 minutes (fastest GitHub Actions cron interval) so Camo stays fresh after commits
-    - cron: "*/5 * * * *"
+    # Run every 15 minutes to detect new contributions across any repository
+    - cron: "*/15 * * * *"
+  repository_dispatch:
+    types: [refresh-streak]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  purge-camo:
+  refresh-streak:
     runs-on: ubuntu-latest
     steps:
-      - name: Purge Camo cache for streak stats image
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check contribution graph and cache-bust README
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          CAMO_URL=$(curl -fsSL "https://github.com/${{ github.repository_owner }}" \
-            | grep -oE '<img[^>]*streak-stats[^>]*>' \
-            | grep -oE 'https://camo\.githubusercontent\.com/[^"]+' \
-            | head -n 1)
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          import urllib.request
 
-          if [ -z "$CAMO_URL" ]; then
-            echo "No streak-stats Camo URL found on profile page."
-            exit 0
-          fi
+          owner = os.environ["OWNER"]
+          token = os.environ["GITHUB_TOKEN"]
 
-          echo "Purging: $CAMO_URL"
-          curl -fsS -X PURGE "$CAMO_URL"
-          echo ""
+          query = """
+          query($login: String!) {
+            user(login: $login) {
+              contributionsCollection {
+                contributionCalendar {
+                  totalContributions
+                }
+              }
+            }
+          }
+          """
+          req = urllib.request.Request(
+              "https://api.github.com/graphql",
+              data=json.dumps({"query": query, "variables": {"login": owner}}).encode(),
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "refresh-streak-action",
+              },
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              payload = json.loads(resp.read().decode())
+
+          total = payload["data"]["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+          print(f"Total contributions: {total}")
+
+          with open("README.md", "r", encoding="utf-8") as f:
+              readme = f.read()
+
+          def replace_url(match: re.Match) -> str:
+              url = match.group(0)
+              if re.search(r"([?&])v=\d+", url):
+                  return re.sub(r"([?&])v=\d+", rf"\g<1>v={total}", url, count=1)
+              sep = "&" if "?" in url else "?"
+              return f"{url}{sep}v={total}"
+
+          updated = re.sub(
+              r"https://streak-stats\.demolab\.com\?[^\s\"')>]+",
+              replace_url,
+              readme,
+              count=1,
+          )
+
+          changed = updated != readme
+          if changed:
+              with open("README.md", "w", encoding="utf-8") as f:
+                  f.write(updated)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"changed={'true' if changed else 'false'}\n")
+              out.write(f"total={total}\n")
+          EOF
+
+      - name: Commit and push updated cache-buster
+        if: steps.check.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "chore: refresh streak cache (${{ steps.check.outputs.total }} contributions) [skip ci]"
+          git push

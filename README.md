@@ -98,7 +98,7 @@ Full-stack task management application with user authentication and a RESTful AP
 
 <div align="center">
 
-<img src="https://streak-stats.demolab.com?user=NoOne-12&theme=github-dark-blue&hide_border=true&v=645" alt="Naol Gelana's GitHub Streak Stats" />
+<img src="https://streak-stats.demolab.com?user=NoOne-12&theme=github-dark-blue&hide_border=true&v=646" alt="Naol Gelana's GitHub Streak Stats" />
 
 </div>
 
